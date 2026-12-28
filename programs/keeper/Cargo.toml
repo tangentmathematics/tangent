@@ -1,0 +1,27 @@
+[package]
+name = "keeper"
+version = "0.1.0"
+description = "keeper: a market maker for one pump.fun coin, paid by that coin's creator fees"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "keeper"
+
+[features]
+default = ["no-idl"]
+cpi = ["no-entrypoint"]
+no-entrypoint = []
+no-idl = []
+no-log-ix-name = []
+anchor-debug = []
+custom-heap = []
+custom-panic = []
+idl-build = ["anchor-lang/idl-build"]
+
+[dependencies]
+anchor-lang = { version = "0.32.1", features = ["event-cpi"] }
+keeper-engine = { path = "../../engine" }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }

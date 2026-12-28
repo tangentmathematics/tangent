@@ -1,0 +1,10 @@
+[package]
+name = "keeper-engine"
+version = "0.1.0"
+description = "keeper: every rule of the market maker (mid, volatility, quotes, fills, inventory, burns, pace), with no chain in it"
+edition = "2021"
+
+[lib]
+name = "keeper_engine"
+
+[dependencies]

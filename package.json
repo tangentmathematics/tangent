@@ -1,0 +1,27 @@
+{
+  "name": "tangent",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A market maker for a pump.fun coin that runs inside a Solana program and is paid by the coin's creator fees",
+  "license": "MIT",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "fixtures": "node fixtures/fetch.mjs",
+    "test": "node --test --test-concurrency=2 \"tests/*.test.mjs\"",
+    "candles": "node replay/fetch.mjs",
+    "crank": "node crank/crank.mjs"
+  },
+  "dependencies": {
+    "@noble/hashes": "1.8.0",
+    "@solana/web3.js": "1.98.4"
+  },
+  "devDependencies": {
+    "@pump-fun/pump-sdk": "4.3.2",
+    "@pump-fun/pump-swap-sdk": "2.2.0",
+    "@solana/kit": "8.6.0",
+    "@solana/spl-token": "0.4.15",
+    "bn.js": "5.2.5",
+    "litesvm": "1.6.4"
+  }
+}

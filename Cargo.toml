@@ -1,0 +1,15 @@
+# The keeper: a market maker for one pump.fun coin, paid by that coin's creator fees.
+#   engine/           every rule of the maker as plain Rust with no chain in it. Tests and the attack search run on it.
+#   programs/keeper/  the Solana program: accounts, signers, pump.fun calls and the money that moves around the engine.
+[workspace]
+members = ["engine", "programs/keeper"]
+resolver = "2"
+
+[profile.release]
+overflow-checks = true
+lto = "fat"
+codegen-units = 1
+
+[profile.test]
+opt-level = 3
+overflow-checks = true
