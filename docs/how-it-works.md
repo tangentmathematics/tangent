@@ -24,12 +24,12 @@ The model is the one Avellaneda and Stoikov published in 2008, with trading volu
 | 6 | Spare money | $z = \min(\max(\rho R / (kQ) - 1,\ 0),\ 1)$ | `Maker::quotes` |
 | 7 | Bid | $b = f - \max(h(1-z),\ 0.02) - \kappa q s^2 (1-z)$ | `Maker::quotes` |
 | 8 | Offer | $o = f + h/(1-z)$ | `Maker::quotes` |
-| 9 | Largest trade | $k = \min(\beta,\ \ell/2)$ | `bite_bps` |
+| 9 | Largest buy | $k = \min(\beta,\ \ell/2)$ | `bite_bps` |
 | 10 | Buy | $x = \min(Q(e^{(b-p)/2}-1),\ kQ,\ \rho R,\ A)$ | `Maker::plan` |
-| 11 | Sale | $y = \min(T(e^{(p-o)/2}-1),\ kT,\ C)$ | `Maker::plan` |
+| 11 | Sale | $y = \min(T(e^{(p-o)/2}-1),\ \min(\beta,\ \ell/4)\,T,\ C)$ | `Maker::plan` |
 
 - $p$ is the price now and $t$ the volume since the last look, in turns. A day without trades counts as one turn, so that a quiet coin does not stand still.
-- $Q$ is the money in the pool and $T$ the coins in it. $R$ is the keeper's money and $C$ the coins it holds.
+- $Q$ is the money in the pool and $T$ the coins in it. For the size of a trade, only the part that pump.fun locked in the pool for good counts. $R$ is the keeper's money and $C$ the coins it holds.
 - $\ell$ is the part of a trade's fees that a robber can never get back.
 - $A$ is what the fees that arrived allow it to spend.
 
@@ -46,7 +46,7 @@ A creator picks one of three options for each of six settings, which makes 729 k
 | Purse | $\rho$ | `PURSE_BPS` | 5%, 10% or 20% of its money |
 | Patience | $\tau$ | `PATIENCE` | 8, 16 or 32 turns |
 
-The program uses 64 bit floating point. `engine/src/math.rs` has its own `exp`, `ln` and `sqrt`, so the chain and the tests get the same bits. The first 23 buys on mainnet used a median of 144,451 compute units. Each was one transaction that read the price, updated the model, decided and bought.
+The program uses 64 bit floating point. `engine/src/math.rs` has its own `exp`, `ln` and `sqrt`, so the chain and the tests get the same bits. We read 120 of the 135 buys our market maker had made on mainnet by 28 December 2026, 02:18 UTC. They used a median of 144,526 compute units. Each was one transaction that read the price, updated the model, decided and bought.
 
 ## What keeps it from being robbed
 
@@ -55,16 +55,23 @@ A program that buys by itself invites this: push the price up, let it buy, sell 
 | Rule | What it stops | Name |
 |---|---|---|
 | One buy is at most half of the fees an attacker cannot get back | buying before it and selling after it | `fill` |
+| One sale is at most a quarter of them | the same, after a rise that nobody showed it | `small` |
 | It may spend one lamport for each lamport of fees that arrives, and a second only when real trading fees match it | fake volume and gifts that release savings | `gift` |
 | Savings it can release at once stay under 0.6 of those fees, counted on the pool | a pump that is paid back from savings | `saved` |
 | Savings are locked while the price is over twice the lowest it remembers | the same, on a coin that was pushed far up | `lock` |
 | Its memory of high and low prices fades with volume, never with time | holding a price up on a quiet coin and waiting | `fade` |
-| It counts a pool as deeper only slowly | money lent to the pool for a moment | `depth` |
+| It counts only the liquidity pump.fun locked in the pool for good | money lent to the pool, which can leave and return within one transaction | `depth` |
 | A sale is worth the best price it remembers | crashing the coin to get its shelf cheaply | `worth` |
+| The best price fades only as far as fees it had no use for pay for it | trading with yourself until it forgets the best price | `paid` |
+| 30 seconds pass between a trade and the next sale | crashing the coin once and taking many sales | `pause` |
+| After 90 seconds without a call, a sale waits those 30 seconds too | a crash and a sale in one transaction, after a rise that nobody showed it | `away` |
+| Its savings also stay under 0.6 of what trades cost one market cap tier up, if that is less | filling savings where fees are high, and robbing it where they are low | `tier` |
 
-Without `gift`, `saved`, `lock`, `fade` or `worth`, the search finds an attack that pays. Without `gift` that took a long search: one setup in 800. Without `fill` or `depth` it has found none so far.
+Without `saved`, `lock`, `fade`, `depth`, `worth` or `pause`, the search finds an attack that pays. Without `small`, `paid`, `away` or `tier`, only a second simulation of ours did. It isn't in this repository. Without `gift` it took a long search on the first version: one setup in 800. Without `fill` it has found none so far.
 
-An earlier version failed the fifth case. In our own review before the launch, a price held up for three days drained half of a 10 SOL vault. We changed the rule, and that attack is now a test in `tests/review.test.mjs`.
+An earlier version failed the `fade` case. In our own review before the launch, a price held up for three days drained half of a 10 SOL vault. We changed the rule, and that attack is now a test in `tests/review.test.mjs`.
+
+`small`, `paid`, `pause`, `away`, `tier` and the present form of `depth` came with the update of 28 December 2026. Until then a pool counted as deeper a little more with every slot. An attacker could lend it money, wait, and buy the shelf cheaply. We had each version of the fix attacked again, and the first two had holes as well.
 
 ## The program
 

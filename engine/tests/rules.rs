@@ -1,8 +1,8 @@
 //! The maker's rules on a simulated coin: conservation, limits, and the order of things.
 use keeper_engine::*;
 
-pub const CURVE: Fees = Fees { lp: 0, protocol: 95, creator: 30, share: 10_000 };
-pub const POOL: Fees = Fees { lp: 20, protocol: 5, creator: 95, share: 2_500 };
+pub const CURVE: Fees = Fees { lp: 0, protocol: 95, creator: 30, share: 10_000, next: u64::MAX };
+pub const POOL: Fees = Fees { lp: 20, protocol: 5, creator: 95, share: 2_500, next: u64::MAX };
 
 pub struct Rng(pub u64);
 impl Rng {
@@ -44,7 +44,7 @@ fn every_fill_keeps_its_promise() {
             Picks([rng.pick(3) as u8, rng.pick(3) as u8, rng.pick(3) as u8, rng.pick(3) as u8, rng.pick(3) as u8, rng.pick(3) as u8]);
         assert!(picks.valid() && (1..=729).contains(&picks.number()));
         let fees = if coin % 2 == 0 { CURVE } else { POOL };
-        let mut m = Market { base: 1_073_000_000_000_000 / (1 + coin % 4), quote: 30_000_000_000 * (1 + coin % 4), fees };
+        let mut m = Market { base: 1_073_000_000_000_000 / (1 + coin % 4), quote: 30_000_000_000 * (1 + coin % 4), fees, locked: u64::MAX };
         let mut k = Maker::new(picks, 0);
         let (mut money, mut held, mut slot) = (0u64, 0u64, 0u64);
         let (mut fees_in, mut spent, mut back) = (0u64, 0u64, 0u64);
@@ -151,7 +151,7 @@ fn traded(volume: u64) -> Flow {
 /// Money sent to the maker without a trade behind it lets it spend that much and no more.
 #[test]
 fn a_donation_earns_only_itself() {
-    let m = Market { base: 14_300_000_000_000_000, quote: 400_000_000_000, fees: CURVE };
+    let m = Market { base: 14_300_000_000_000_000, quote: 400_000_000_000, fees: CURVE, locked: u64::MAX };
     let mut k = Maker::new(Picks([1; 6]), 0);
     k.look(&m, Flow { volume: 0, protocol: 0, creator: 0, income: 5_000_000 }, 0);
     assert_eq!(k.allow, 5_000_000);
@@ -169,7 +169,7 @@ fn a_donation_earns_only_itself() {
 
 #[test]
 fn the_first_look_sets_the_mid() {
-    let m = Market { base: 1_000_000_000_000_000, quote: 30_000_000_000, fees: CURVE };
+    let m = Market { base: 1_000_000_000_000_000, quote: 30_000_000_000, fees: CURVE, locked: u64::MAX };
     let mut k = Maker::new(Picks([1; 6]), 5);
     assert_eq!(k.look(&m, Flow::default(), 5), 0);
     assert_eq!(k.mid, m.log_price());
@@ -184,13 +184,13 @@ fn bites_shrink_with_the_fee() {
     let wide = Picks([1, 1, 1, 2, 1, 1]);
     assert_eq!(bite_bps(&wide, &CURVE), 300); // tenths: 0.30%, the pick
     assert_eq!(bite_bps(&wide, &POOL), 140); // 0.14%: half of the 0.05% for pump.fun and the maker's 0.23%
-    assert_eq!(bite_bps(&wide, &Fees { lp: 25, protocol: 5, creator: 0, share: 10_000 }), 25);
+    assert_eq!(bite_bps(&wide, &Fees { lp: 25, protocol: 5, creator: 0, share: 10_000, next: u64::MAX }), 25);
     // no creator fee at all
 }
 
 #[test]
 fn old_coins_are_burned_with_their_cost() {
-    let mut m = Market { base: 1_000_000_000_000_000, quote: 40_000_000_000, fees: CURVE };
+    let mut m = Market { base: 1_000_000_000_000_000, quote: 40_000_000_000, fees: CURVE, locked: u64::MAX };
     let mut k = Maker::new(Picks([1, 1, 1, 1, 1, 0]), 0); // patience 8 turns
     k.look(&m, Flow::default(), 0);
     k.bought(1_000_000_000, 5_000_000, 0);

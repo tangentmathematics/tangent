@@ -21,7 +21,7 @@ You need Rust, Node 24 and the Solana CLI, on Linux or on Windows through WSL. W
 bash build.sh verify
 ```
 
-This builds the program, downloads the one that runs on mainnet and compares them byte for byte. The build we deployed is 425,640 bytes with sha256 `f1069c6924665e5cd11fedfdc8edbad7648e2dcc9e2e511b6eb18fe836a43f95`.
+This builds the program, downloads the one that runs on mainnet and compares them byte for byte. The build we deployed on 28 December 2026 is 428,496 bytes with sha256 `a6739ea260ba03a9e741ae63a5ae20a80517698235b87bc374092ce5550553f6`.
 
 ### Try to rob it
 
@@ -30,9 +30,13 @@ cargo test -p keeper-engine --test attack -- --nocapture
 bash engine/without.sh
 ```
 
-The first command searches for attacks. The attacker has unlimited money and either four weeks or one leader's four slots. In 10,500 setups the best attack made 0.000007 SOL, before network fees.
+The first command searches for attacks. The attacker has unlimited money. In some setups they get four weeks, in others one leader's four slots, or half a minute after a price move the keeper never saw. In 3,000 setups the search found no attack that pays.
 
-The second takes the safety rules out one at a time and searches again. Without five of the seven it finds an attack that pays. For the other two it has found none, so they may be more than the program needs.
+The second takes the twelve safety rules out one at a time and searches again. Without `saved`, `lock`, `fade`, `depth`, `worth` or `pause` it finds an attack that pays. For `small`, `paid`, `away` and `tier` only a second simulation of ours did, which isn't in this repository. Without `gift` a longer search on the first version found one. For `fill` we have found none, so it may be more than the program needs.
+
+This is the second version of the program. On 27 December 2026 a longer search of ours found attacks on the first one, and the worst took 6 SOL out of a pool of 40. They needed a coin that had left pump.fun's curve, or a time in which nobody called the keeper. The only keeper on mainnet was $tangent's, still on the curve and called all day. We changed the rules and updated the program on 28 December 2026. The attacks we found on graduated coins are now a test, `known_attacks_stay_closed`.
+
+One case still pays: a coin that rises many times over while nobody calls its keeper. [Known limits](docs/known-limits.md) has the numbers.
 
 If you find an attack we missed, please send it to [@tangentmath](https://x.com/tangentmath) in a direct message before you publish it. There is real money in the vaults.
 
@@ -45,7 +49,7 @@ npm run fixtures
 npm test
 ```
 
-`npm run fixtures` copies pump.fun's programs and accounts from mainnet, about 25 MB. The 33 tests then run the built program next to them on a chain inside your computer.
+`npm run fixtures` copies pump.fun's programs and accounts from mainnet, about 25 MB. The 38 tests then run the built program next to them on a chain inside your computer. Four of them check that a keeper from the first version carries on under this one. They need that version's file in `KEEPER_OLD`, which commit `2848b3b` builds, and are skipped without it.
 
 ### Compare it with simpler rules
 
@@ -58,13 +62,13 @@ Five rules get the same creator fees at the same moments on 24 real coins. The c
 
 | Rule | Paid, median coin | Buys that could be robbed |
 |---|---|---|
-| tangent, middle settings | 7.6% under | 0 of 9,211 |
+| tangent, middle settings | 6.5% under | 0 of 8,714 |
 | Buys every 10% drop | 3.3% under | 98 of 1,013 |
 | Spends fees at once | 0.8% over | 39 of 14,884 |
 | Spends fees at every 1 SOL | 0.9% over | 191 of 585 |
 | Spends fees every hour | 1.0% over | 99 of 620 |
 
-Read it with care. These coins were being traded a lot that day, so they are not a random sample. The replay's own trades don't change the candles that follow. On the coin that rose to almost seven times its price, tangent paid 17% over the average. By the end it had used about half of its fees, and the rest was still in the vault.
+Read it with care. These coins were being traded a lot that day, so they are not a random sample. The replay's own trades don't change the candles that follow. On the coin that rose to almost seven times its price, tangent paid 15% over the average. By the end it had used about half of its fees, and the rest was still in the vault.
 
 ### Watch it live
 

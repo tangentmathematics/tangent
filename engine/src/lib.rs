@@ -38,8 +38,17 @@ pub const LOTS: usize = 16;
 pub const MIN_FILL: u64 = 2_000_000;
 /// A maker that sells nothing quotes its offer this far over the mid (22,000 times the price).
 pub const NOT_SELLING: f64 = 10.0;
-/// At least this many slots between two fills.
+/// At least this many slots between a fill and the next buy.
 pub const FILL_GAP: u64 = 2;
+/// At least this many slots between a fill and the next sale (30 seconds). The maker does not know what the price did while
+/// nobody called it. Whoever knows that it rose far and pushes it back down can buy the maker's coins cheaply. One sale pays
+/// for the push only after a rise of 17 times or more, on the pool fees of December 2026. After less they have to hold the
+/// wrong price against everyone for as long as several sales take.
+pub const SALE_GAP: u64 = 75;
+/// After this many slots without a look (90 seconds) the next sale waits as it does after a fill, so that nobody can push the
+/// price down and take a sale in one transaction. Pushing it down twice, once to start the wait and once to take the sale,
+/// pays only after a rise of 24 times. A buy does not wait.
+pub const AWAY: u64 = 225;
 /// Slots that count as one turn of volume for the mid and for the age of coins (about a day), so that neither stands
 /// still on a quiet coin.
 pub const TURN_SLOTS: u64 = 216_000;
@@ -52,9 +61,11 @@ const DEAREST: f64 = 95.0;
 /// ln of the price every pump.fun coin starts at (30 SOL against 1,073,000,000 coins). The worst price starts here, so
 /// that nobody can push a coin up before its maker first looks at it.
 pub const START: f64 = -10.484_835_6;
-/// The pool's depth as the maker counts it falls at once and at most doubles in this many slots (about an hour), so that
-/// money lent to the pool for a moment does not make a fill larger.
-pub const DEPTH_SLOTS: u64 = 9_000;
+/// A little under the liquidity (the root of lamports times coins) pump.fun puts into a coin's pool when it graduates, and
+/// whose tokens it burns, so that nobody can ever take it out: 4.19e12 today, 4.04e12 when graduating cost 6 SOL. The
+/// maker sizes itself by no more than this. Whatever others lend the pool may be gone at the next trade and back at the
+/// one after, and the maker sees neither.
+pub const GRADUATED: u64 = 4_000_000_000_000;
 /// Savings stay locked while the price is over twice the worst one remembered (ln 2). Whoever pushes the price up r times
 /// ends up with f = 1 - 1/sqrt(r) of the pool's coins, and f(2 - f) of what the maker then spends reaches them. That is
 /// half at r = 2: up to there, a lamport of fees that releases two lamports of buying gives them back one at most.
@@ -88,12 +99,16 @@ pub struct Fees {
     pub creator: u64,
     /// The maker's part of the creator fee, out of 10,000.
     pub share: u64,
+    /// `lost` one market cap tier up, where trades may cost less than here.
+    pub next: u64,
 }
 impl Fees {
     pub fn total(&self) -> u64 { self.lp + self.protocol + self.creator }
     /// What a trader never sees again even if they are the coin's creator and own the pool's liquidity too.
-    pub fn lost(&self) -> u64 { self.protocol + self.creator * self.share / 10_000 }
+    pub fn lost(&self) -> u64 { lost(self.protocol, self.creator, self.share) }
 }
+
+pub fn lost(protocol: u64, creator: u64, share: u64) -> u64 { protocol + creator * share / 10_000 }
 
 /// What happened on the market since the last look.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -114,6 +129,8 @@ pub struct Market {
     pub base: u64,
     pub quote: u64,
     pub fees: Fees,
+    /// Liquidity that nobody can take out: `GRADUATED` for a pool, no limit on the curve, where nobody can add any.
+    pub locked: u64,
 }
 impl Market {
     pub fn log_price(&self) -> f64 { ln(self.quote as f64 / self.base as f64) }
@@ -143,7 +160,7 @@ pub struct Maker {
     /// ln of the best and of the worst price remembered.
     pub top: f64,
     pub low: f64,
-    /// The pool's money side as fills are sized by it.
+    /// The pool's money side as fills are sized by it: the part of it that belongs to the locked liquidity.
     pub depth: u64,
     pub fill_slot: u64,
     pub look_slot: u64,
@@ -200,10 +217,16 @@ pub fn bite_bps(picks: &Picks, fees: &Fees) -> u64 {
 /// Somebody who pushes the price up r times pays `lost` on 2(sqrt(r) - 1) pools, there and back, and 1 - 1/r of what the
 /// maker then spends reaches them. The maker spends what it had saved and what those same fees release: all of `lost`
 /// while the savings are open, up to r = 2, and at most 0.95 of it past that. The sum stays a loss at every r while the
-/// savings are under 0.69 of `lost`.
-pub fn saved_of(depth: u64, fees: &Fees) -> u64 { (depth as u128 * fees.lost() as u128 * 6 / (BPS * 10)) as u64 }
+/// savings are under 0.69 of `lost`. The next tier's `lost` counts when it is less: savings filled where trades are dear
+/// must not be more than trades cost right across the line.
+pub fn saved_of(depth: u64, fees: &Fees) -> u64 { (depth as u128 * fees.lost().min(fees.next) as u128 * 6 / (BPS * 10)) as u64 }
 fn bite_of(amount: u64, picks: &Picks, fees: &Fees) -> u64 {
     (amount as u128 * bite_bps(picks, fees) as u128 / (BPS * 10)) as u64
+}
+/// The largest sale: a quarter of `lost` of the pool, half of what a buy may be. A buy can only be robbed of what it moves.
+/// A sale at a price that somebody pushed down r times gives away r times its size.
+fn sale_of(amount: u64, picks: &Picks, fees: &Fees) -> u64 {
+    (amount as u128 * (picks.bite() * 10).min(fees.lost() * 10 / 4) as u128 / (BPS * 10)) as u64
 }
 
 impl Maker {
@@ -228,7 +251,7 @@ impl Maker {
         if !self.seen {
             self.seen = true;
             self.mid = p;
-            self.depth = market.quote;
+            self.top = p;
         } else if turns > 0.0 {
             let a = 1.0 - exp(-turns / self.picks.window());
             let d = p - self.mid;
@@ -237,16 +260,28 @@ impl Maker {
         }
         self.clock += turns;
 
-        let deeper = (self.depth as u128 * slots.min(DEPTH_SLOTS) as u128 / DEPTH_SLOTS as u128) as u64;
-        self.depth = market.quote.min(self.depth.saturating_add(deeper));
-        let fade = FADE * (traded * (market.fees.creator as f64 / DEAREST).min(1.0)).min(1.0);
-        self.top = p.max(self.top - fade);
-        self.low = p.min(self.low + fade);
+        let pool = sqrt(market.quote as f64 * market.base as f64);
+        self.depth = (market.quote as f64 * (market.locked as f64 / pool).min(1.0)) as u64;
         let most = saved_of(self.depth, &market.fees);
+        let paid = (traded * (market.fees.creator as f64 / DEAREST).min(1.0)).min(1.0);
+        self.low = p.min(self.low + FADE * paid);
         let proof = self.proof.saturating_add(flow.protocol.min(flow.creator));
         let second = if p <= self.low + LOCKED { flow.income.min(proof) } else { 0 };
         self.proof = (proof - second).min(most);
-        self.allow = self.allow.saturating_add(flow.income).saturating_add(second).min(most);
+        let allow = self.allow.saturating_add(flow.income).saturating_add(second);
+        self.allow = allow.min(most);
+
+        // The best price fades with volume, and only as far as fees pay for it: what the coins held lose in worth comes out
+        // of the lamports that found the savings full.
+        let held = self.coins();
+        let mut fade = FADE * paid;
+        if held > 0 {
+            fade = fade.min((allow - self.allow) as f64 / (held as f64 * exp(self.top)));
+        }
+        self.top = p.max(self.top - fade);
+        if slots > AWAY {
+            self.fill_slot = slot.saturating_sub(FILL_GAP);
+        }
         self.look_slot = self.look_slot.max(slot);
         self.expire()
     }
@@ -319,13 +354,13 @@ impl Maker {
             if held == 0 {
                 return Plan::Hold(Hold::NoCoins);
             }
-            if resting {
+            if slot < self.fill_slot.saturating_add(SALE_GAP) {
                 return Plan::Hold(Hold::Resting);
             }
             // the coins that bring the price exactly down to the offer
             let room = (market.base as f64 * (exp((p - q.offer) / 2.0) - 1.0)) as u64;
             let part = (t * self.depth.min(market.quote) as u128 / b) as u64;
-            let size = room.min(bite_of(part, &self.picks, &market.fees)).min(held);
+            let size = room.min(sale_of(part, &self.picks, &market.fees)).min(held);
             let value = |coins: u64| (coins as u128 * b / t) as u64;
             if value(size) < MIN_FILL {
                 return Plan::Hold(Hold::Between);

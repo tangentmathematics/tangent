@@ -20,7 +20,7 @@ import * as K from "../sdk/keeper.mjs";
 
 const require = createRequire(import.meta.url);
 const ROOT = path.join(import.meta.dirname, "..");
-const PROGRAM = process.env.KEEPER_SO ?? path.join(ROOT, "target/deploy/keeper.so"); // build.sh makes it
+export const PROGRAM = process.env.KEEPER_SO ?? path.join(ROOT, "target/deploy/keeper.so"); // build.sh makes it
 const FIX = process.env.KEEPER_FIX ?? path.join(ROOT, "fixtures/pump"); // fixtures/fetch.mjs fills it
 export const ENGINE = path.join(ROOT, "engine/src/lib.rs");
 export const SOL = K.SOL;

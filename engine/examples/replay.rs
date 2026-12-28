@@ -53,9 +53,11 @@ fn fees(cap: f64, share: u64) -> Fees {
         (98_240.0, 40),
         (f64::INFINITY, 5),
     ];
-    let creator = CREATOR.iter().find(|(to, _)| cap < *to).unwrap().1;
+    let tier = CREATOR.iter().position(|(to, _)| cap < *to).unwrap();
+    let creator = CREATOR[tier].1;
     let (lp, protocol) = if cap < 420.0 { (2, 93) } else { (20, 5) };
-    Fees { lp, protocol, creator, share }
+    let next = CREATOR.get(tier + 1).map_or(u64::MAX, |(_, creator)| lost(5, *creator, share));
+    Fees { lp, protocol, creator, share, next }
 }
 
 enum Rule {
@@ -172,7 +174,7 @@ fn run(c: &Coin, mut rule: Rule, share: u64) -> Out {
         for (i, usd) in path.iter().enumerate() {
             let price = usd / c.sol * 1e3; // lamports per base unit
             let fees = fees(usd * supply / 1e6 / c.sol, share);
-            let m = Market { base: (k / price).sqrt() as u64, quote: (k * price).sqrt() as u64, fees };
+            let m = Market { base: (k / price).sqrt() as u64, quote: (k * price).sqrt() as u64, fees, locked: if fees.lp > 0 { GRADUATED } else { u64::MAX } };
             let volume = r[5] / 4.0 / c.sol * 1e9;
             let mine = volume * fees.creator as f64 / 1e4 * share as f64 / 1e4;
             late += mine;

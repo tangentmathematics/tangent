@@ -249,10 +249,15 @@ pub fn market(ra: &[AccountInfo], place: Place, r: &Reading, share: u64) -> Resu
             at = o;
         }
     }
-    let creator = if r.own_creator_bps > 0 { r.own_creator_bps } else { rd64(&d, at + 32) };
-    let fees = Fees { lp: rd64(&d, at + 16), protocol: rd64(&d, at + 24), creator, share };
+    let creator = |o: usize| if r.own_creator_bps > 0 { r.own_creator_bps } else { rd64(&d, o + 32) };
+    // what a trade loses one tier up; the last tier has none over it
+    let up = if at + 40 < 69 + n * 40 { at + 40 } else { at };
+    let next = keeper_engine::lost(rd64(&d, up + 24), creator(up), share);
+    let fees = Fees { lp: rd64(&d, at + 16), protocol: rd64(&d, at + 24), creator: creator(at), share, next };
     require!(fees.lp <= 1_000 && fees.protocol <= 1_000 && fees.creator <= 1_000, E::BadAccounts);
-    Ok(Market { base: r.base, quote: r.quote, fees })
+    // on the curve nobody can add liquidity; in a pool only what pump.fun locked there counts
+    let locked = if place == Place::Pool { keeper_engine::GRADUATED } else { u64::MAX };
+    Ok(Market { base: r.base, quote: r.quote, fees, locked })
 }
 
 /// A token account's amount; zero when there is no such account yet.

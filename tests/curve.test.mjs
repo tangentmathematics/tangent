@@ -94,8 +94,8 @@ test("fees in, a dip bought, a rise sold, the rest burned", () => {
   const held = c.book(mint);
   assert.ok(held.buys >= 4, `bought ${held.buys} times`);
 
-  // a rise
-  c.wait();
+  // a rise, and the 75 slots it leaves between a fill and a sale
+  c.wait(75);
   c.ok(c.buy(w, mint, 25n * SOL));
   c.ok(c.send(transferIx(c.bot.publicKey, coin.inbox, SOL / 5n), [c.bot]));
   const supply = c.supply(mint);
