@@ -4,12 +4,10 @@ A market maker for a pump.fun coin. It runs inside a Solana program, and the coi
 
 When the price falls below its bid, it buys. When the price rises above its offer, it sells just enough coins to get back what they cost and burns the rest. The program has no instruction that withdraws money from a coin's vault.
 
-| | |
-|---|---|
-| Program on mainnet | `2rELCnaKTb6HirYFNCqjaeC7ryJPUzYnLrTfCnZR58NW` |
-| First coin | $tangent, `nAmfrfH1dedvjddZZrB97R9xKkarArHFJVaK2uWpump` |
-| Site | [tangent.trading](https://tangent.trading) |
-| X | [@tangentmath](https://x.com/tangentmath) |
+- **Program on mainnet:** `2rELCnaKTb6HirYFNCqjaeC7ryJPUzYnLrTfCnZR58NW`
+- **First coin:** $tangent, `nAmfrfH1dedvjddZZrB97R9xKkarArHFJVaK2uWpump`
+- **Site:** [tangent.trading](https://tangent.trading)
+- **X:** [@tangentmath](https://x.com/tangentmath)
 
 **Before you put money near it:** nobody outside the project has audited this code. We can still upgrade the program, so we could change its rules. It can't stop a price from falling. The full list is in [known limits](docs/known-limits.md).
 

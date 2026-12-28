@@ -17,8 +17,8 @@ The model is the one Avellaneda and Stoikov published in 2008, with trading volu
 | | What | Equation | In `engine/src/lib.rs` |
 |---|---|---|---|
 | 1 | Weight of a trade | $\alpha = 1 - e^{-t/\mu}$ | `Maker::look` |
-| 2 | Fair price | $f \leftarrow f + \alpha\,(p - f)$ | `Maker::look` |
-| 3 | Swing | $s^2 \leftarrow (1-\alpha)\,s^2 + \alpha\,(p-f)^2$ | `Maker::look` |
+| 2 | Fair price | $f \leftarrow f + \alpha(p - f)$ | `Maker::look` |
+| 3 | Swing | $s^2 \leftarrow (1-\alpha)s^2 + \alpha(p-f)^2$ | `Maker::look` |
 | 4 | Gap | $h = \min(\max(\gamma s,\ 0.02),\ 0.60)$ | `Maker::quotes` |
 | 5 | Shelf | $q = C / (\beta T)$ | `Maker::quotes` |
 | 6 | Spare money | $z = \min(\max(\rho R / (kQ) - 1,\ 0),\ 1)$ | `Maker::quotes` |
