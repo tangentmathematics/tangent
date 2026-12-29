@@ -63,9 +63,11 @@ A program that buys by itself invites this: push the price up, let it buy, sell 
 | It counts only the liquidity pump.fun locked in the pool for good | money lent to the pool, which can leave and return within one transaction | `depth` |
 | A sale is worth the best price it remembers | crashing the coin to get its shelf cheaply | `worth` |
 | The best price fades only as far as fees it had no use for pay for it | trading with yourself until it forgets the best price | `paid` |
-| 30 seconds pass between a trade and the next sale | crashing the coin once and taking many sales | `pause` |
-| After 90 seconds without a call, a sale waits those 30 seconds too | a crash and a sale in one transaction, after a rise that nobody showed it | `away` |
+| 75 slots, about 16 seconds, pass between a trade and the next sale | crashing the coin once and taking many sales | `pause` |
+| After 225 slots without a call, about 49 seconds, a sale waits those 75 slots too | a crash and a sale in one transaction, after a rise that nobody showed it | `away` |
 | Its savings also stay under 0.6 of what trades cost one market cap tier up, if that is less | filling savings where fees are high, and robbing it where they are low | `tier` |
+
+The program counts the two waits in slots. On 29 December 2026 a slot took 0.217 seconds. Before that date this page gave both times for slots of 0.4 seconds, as 30 and 90 seconds.
 
 Without `saved`, `lock`, `fade`, `depth`, `worth` or `pause`, the search finds an attack that pays. Without `small`, `paid`, `away` or `tier`, only a second simulation of ours did. It isn't in this repository. Without `gift` it took a long search on the first version: one setup in 800. Without `fill` it has found none so far.
 

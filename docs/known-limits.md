@@ -23,6 +23,6 @@
 ## Running it
 
 - A keeper acts only when somebody calls it. We run a crank. If ours stops, anyone can run the one in `crank`.
-- A keeper knows only the prices it was called at. If a coin rises far while nobody calls, somebody can push the price back down and buy the keeper's coins cheaply. In our simulation one sale pays the attacker after a rise of 17 times or more within 90 seconds. After a longer time without a call it takes 24 times, and ten sales. If the attacker holds the low price for minutes and nobody else buys, 2.3 times is enough. Anyone who buys at that price takes the gain away from them. Our crank checks every coin every few seconds. A second one on another machine would help more than any rule.
-- After 90 seconds without a call, a sale takes 30 seconds longer. A short peak on a quiet coin can pass before the keeper sells.
+- A keeper knows only the prices it was called at. If a coin rises far while nobody calls, somebody can push the price back down and buy the keeper's coins cheaply. In our simulation one sale pays the attacker after a rise of 17 times or more within 225 slots, about 49 seconds. After a longer time without a call it takes 24 times, and ten sales. If the attacker holds the low price for minutes and nobody else buys, 2.3 times is enough. Anyone who buys at that price takes the gain away from them. Our crank checks every coin every few seconds. A second one on another machine would help more than any rule.
+- After 225 slots without a call, about 49 seconds, a sale takes 75 slots longer, about 16 seconds. A short peak on a quiet coin can pass before the keeper sells.
 - A call that only looks, or that moves fees, costs its caller the network fee and pays nothing back.
