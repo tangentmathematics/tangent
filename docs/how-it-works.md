@@ -26,9 +26,9 @@ The model is the one Avellaneda and Stoikov published in 2008, with trading volu
 | 8 | Offer | $o = f + h/(1-z)$ | `Maker::quotes` |
 | 9 | Largest buy | $k = \min(\beta,\ \ell/2)$ | `bite_bps` |
 | 10 | Buy | $x = \min(Q(e^{(b-p)/2}-1),\ kQ,\ \rho R,\ A)$ | `Maker::plan` |
-| 11 | Sale | $y = \min(T(e^{(p-o)/2}-1),\ \min(\beta,\ \ell/4)\,T,\ C)$ | `Maker::plan` |
-| 12 | Depth | $w = 0.5 + 0.4\,(1 - e^{-(d/0.6)^2})$ | `Maker::feed` |
-| 13 | Wait | $m = \max(1.5\,h(1-g) + (f-v)/2,\ 0.02) + \kappa q s^2 (1-g)$ | `Maker::quotes` |
+| 11 | Sale | $y = \min(T(e^{(p-o)/2}-1),\ \min(\beta,\ \ell/4) T,\ C)$ | `Maker::plan` |
+| 12 | Depth | $w = 0.5 + 0.4 (1 - e^{-(d/0.6)^2})$ | `Maker::feed` |
+| 13 | Wait | $m = \max(1.5 h(1-g) + (f-v)/2,\ 0.02) + \kappa q s^2 (1-g)$ | `Maker::quotes` |
 | 14 | Bid | $b = \max(b_0 - 0.3,\ \min(b_0,\ f - m))$ | `Maker::quotes` |
 
 - $p$ is the price now and $t$ the volume since the last look, in turns. A day without trades counts as one turn, so that a quiet coin does not stand still.
