@@ -137,7 +137,8 @@ const BOOK =
   "mint:key creator:key number:u32 picks:picks bump:u8 inboxBump:u8 vaultBump:u8 openedAt:i64 " +
   "seen:bool mid:f64 var:f64 clock:f64 cost:u64 lots:lots epoch:u64 allow:u64 proof:u64 top:f64 low:f64 depth:u64 fillSlot:u64 lookSlot:u64 " +
   "place:u8 markCreator:u64 markProtocol:u64 creatorBps:u16 waiting:u64 " +
-  "feesIn:u64 housePaid:u64 volume:u64 spent:u64 returned:u64 bought:u64 sold:u64 burned:u64 buys:u32 sales:u32 works:u32";
+  "feesIn:u64 housePaid:u64 volume:u64 spent:u64 returned:u64 bought:u64 sold:u64 burned:u64 buys:u32 sales:u32 works:u32 "
+  + "slow:f64 peak:f64 used:u64 fedSlot:u64";
 const EVENTS = {
   Opened: "mint:key creator:key number:u32 picks:picks shareBps:u16 slot:u64",
   Worked:

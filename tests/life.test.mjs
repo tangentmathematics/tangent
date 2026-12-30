@@ -57,11 +57,13 @@ function step(c, mint, traded, exact, over = 1) {
 }
 
 let sales = 0;
-for (const [seed, picks, keeperBps] of [
-  [1, [0, 0, 0, 0, 0, 0], 10_000],
-  [2, [1, 1, 1, 1, 1, 1], 2_500],
-  [3, [2, 2, 2, 2, 2, 2], 2_500],
-  [4, [0, 2, 1, 2, 0, 0], 7_500],
+// slump: how far (ln) the price lies lower in the middle third of each half. A coin that only swings evenly around one price
+// never comes down to the bid of a keeper with the widest gap.
+for (const [seed, picks, keeperBps, slump] of [
+  [1, [0, 0, 0, 0, 0, 0], 10_000, 0],
+  [2, [1, 1, 1, 1, 1, 1], 2_500, 0],
+  [3, [2, 2, 2, 2, 2, 2], 2_500, 1.5],
+  [4, [0, 2, 1, 2, 0, 0], 7_500, 1.5],
 ]) {
   test(`a random life, seed ${seed}, keeper ${K.picksNumber(picks)}`, async () => {
     const c = new Chain();
@@ -97,7 +99,8 @@ for (const [seed, picks, keeperBps] of [
         const r0 = rate(c, mint);
         const bucket0 = p ? p.creatorFees : c.curve(mint).creatorFees;
         // the crowd pushes the price up and down around where it began, with noise
-        const target = start * Math.exp(0.4 * Math.sin(i / 9) + 0.25 * (rnd() - 0.5));
+        const low = i * 3 >= rounds && i * 3 < rounds * 2 ? slump : 0;
+        const target = start * Math.exp(0.4 * Math.sin(i / 9) + 0.25 * (rnd() - 0.5) - low);
         const push = Math.sqrt(target / c.price(mint)) - 1;
         const quote = c.price(mint) * Number(p ? c.tokens(p.baseAccount) : c.curve(mint).base);
         const base = quote / c.price(mint);

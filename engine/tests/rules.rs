@@ -65,7 +65,7 @@ fn every_fill_keeps_its_promise() {
             money += income;
             fees_in += income;
             let before = k;
-            let gone = k.look(&m, Flow { volume, protocol, creator: income, income }, slot);
+            let gone = k.look(&m, Flow { volume, protocol, creator: income, income }, money, slot);
             held -= gone;
             aged_out += gone;
             assert_eq!(held, k.coins());
@@ -76,13 +76,23 @@ fn every_fill_keeps_its_promise() {
                 k.allow.max(k.proof) as u128 <= m.quote as u128 * fees.lost() as u128 / 10_000,
                 "a burst stays under what an attacker loses"
             );
+            let most = saved_of(k.depth, &fees);
+            let slots = slot.saturating_sub(before.fed_slot).min(FEED as u64);
+            let fed = (most as f64 * slots as f64 / CALM) as u64;
             assert!(
-                k.allow <= before.allow + income + income.min(before.proof + protocol.min(income)),
-                "a second lamport only against a lamport of protocol fees"
+                k.allow <= before.allow + income + income.min(before.proof + protocol.min(income)) + fed + 1,
+                "more than fees only as fast as the savings open"
             );
             if m.log_price() > k.low + LOCKED {
                 assert!(k.allow <= before.allow + income, "savings are locked");
             }
+            if m.log_price() > k.low + REACH || m.log_price() > k.slow {
+                assert!(k.allow <= before.allow + income + income.min(before.proof + protocol.min(income)), "too far over the low");
+            }
+            assert!(k.peak >= k.slow && k.allow <= before.allow.max(most));
+            // what the depth equation asks for is never passed, but for what was allowed before
+            let part = (k.used as f64 + k.allow as f64) / (money as f64 + k.used as f64).max(1.0);
+            assert!(k.allow <= before.allow || part <= LAST + 1e-6, "a tenth stays in the vault: {part}");
             let q = k.quotes(&m, money);
             assert!(
                 q.bid <= q.mid - HALF_MIN
@@ -153,17 +163,17 @@ fn traded(volume: u64) -> Flow {
 fn a_donation_earns_only_itself() {
     let m = Market { base: 14_300_000_000_000_000, quote: 400_000_000_000, fees: CURVE, locked: u64::MAX };
     let mut k = Maker::new(Picks([1; 6]), 0);
-    k.look(&m, Flow { volume: 0, protocol: 0, creator: 0, income: 5_000_000 }, 0);
+    k.look(&m, Flow { volume: 0, protocol: 0, creator: 0, income: 5_000_000 }, 1_000_000_000_000, 0);
     assert_eq!(k.allow, 5_000_000);
-    k.look(&m, Flow { volume: 0, protocol: 9_000_000, creator: 0, income: 0 }, 0);
+    k.look(&m, Flow { volume: 0, protocol: 9_000_000, creator: 0, income: 0 }, 1_000_000_000_000, 0);
     assert_eq!((k.allow, k.proof), (5_000_000, 0), "nor are they matched if the maker got no part");
-    k.look(&m, Flow { volume: 0, protocol: 9_000_000, creator: 3_000_000, income: 0 }, 0);
+    k.look(&m, Flow { volume: 0, protocol: 9_000_000, creator: 3_000_000, income: 0 }, 1_000_000_000_000, 0);
     assert_eq!((k.allow, k.proof), (5_000_000, 3_000_000), "fees paid to pump.fun alone earn nothing");
-    k.look(&m, Flow { volume: 0, protocol: 0, creator: 0, income: 5_000_000 }, 0);
+    k.look(&m, Flow { volume: 0, protocol: 0, creator: 0, income: 5_000_000 }, 1_000_000_000_000, 0);
     assert_eq!((k.allow, k.proof), (13_000_000, 0), "3 of the 5 are matched");
     // at three times the price it started from, savings stay where they are however long somebody waits
     let up = Market { base: m.base / 3, ..m };
-    k.look(&up, Flow { volume: 0, protocol: 3_000_000, creator: 3_000_000, income: 3_000_000 }, 50_000_000);
+    k.look(&up, Flow { volume: 0, protocol: 3_000_000, creator: 3_000_000, income: 3_000_000 }, 1_000_000_000_000, 50_000_000);
     assert_eq!((k.allow, k.proof), (16_000_000, 3_000_000));
 }
 
@@ -171,7 +181,7 @@ fn a_donation_earns_only_itself() {
 fn the_first_look_sets_the_mid() {
     let m = Market { base: 1_000_000_000_000_000, quote: 30_000_000_000, fees: CURVE, locked: u64::MAX };
     let mut k = Maker::new(Picks([1; 6]), 5);
-    assert_eq!(k.look(&m, Flow::default(), 5), 0);
+    assert_eq!(k.look(&m, Flow::default(), 1_000_000_000_000, 5), 0);
     assert_eq!(k.mid, m.log_price());
     assert_eq!(k.plan(&m, 10_000_000_000, 5, 50), Plan::Hold(Hold::Between));
     assert_eq!(Picks([1; 6]).number(), 365);
@@ -192,13 +202,13 @@ fn bites_shrink_with_the_fee() {
 fn old_coins_are_burned_with_their_cost() {
     let mut m = Market { base: 1_000_000_000_000_000, quote: 40_000_000_000, fees: CURVE, locked: u64::MAX };
     let mut k = Maker::new(Picks([1, 1, 1, 1, 1, 0]), 0); // patience 8 turns
-    k.look(&m, Flow::default(), 0);
+    k.look(&m, Flow::default(), 1_000_000_000_000, 0);
     k.bought(1_000_000_000, 5_000_000, 0);
     m.quote -= 1;
-    assert_eq!(k.look(&m, traded(m.quote * 7), 10), 0, "kept for 7 turns");
+    assert_eq!(k.look(&m, traded(m.quote * 7), 1_000_000_000_000, 10), 0, "kept for 7 turns");
     k.bought(500_000_000, 5_000_000, 20);
-    assert_eq!(k.look(&m, traded(m.quote), 30), 5_000_000, "the first lot goes at 8 turns");
+    assert_eq!(k.look(&m, traded(m.quote), 1_000_000_000_000, 30), 5_000_000, "the first lot goes at 8 turns");
     assert_eq!((k.coins(), k.cost), (5_000_000, 750_000_000), "with its share of the cost");
-    assert_eq!(k.look(&m, traded(m.quote * 100), 40), 5_000_000);
+    assert_eq!(k.look(&m, traded(m.quote * 100), 1_000_000_000_000, 40), 5_000_000);
     assert_eq!((k.coins(), k.cost), (0, 0));
 }

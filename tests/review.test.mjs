@@ -123,7 +123,7 @@ test("SOL put into the vault's wrapped account by hand does not stop it", async 
   c.ok(c.work(m));
   const dip = () => {
     c.wait();
-    c.ok(c.sell(whale, m, c.coins(whale.publicKey, m) / 20n));
+    c.ok(c.sell(whale, m, c.coins(whale.publicKey, m) / 30n));
     c.ok(c.send(transferIx(c.bot.publicKey, coin.inbox, SOL), [c.bot]));
     return c.ok(c.work(m)).did;
   };

@@ -188,7 +188,8 @@ fn open_book<'info>(
     book.picks = picks;
     [book.bump, book.inbox_bump, book.vault_bump] = bumps;
     book.opened_at = clock.unix_timestamp;
-    book.mind = Mind::from(&Maker::new(Picks(picks), clock.slot));
+    let maker = Maker::new(Picks(picks), clock.slot);
+    (book.mind, book.deep) = (Mind::from(&maker), Deep::from(&maker));
     Ok(Opened { mint: book.mint, creator: book.creator, number: book.number, picks, share_bps: split.share as u16, slot: clock.slot })
 }
 
@@ -254,10 +255,10 @@ fn do_work<'info>(
     let share = split.map(|x| if x.active { x.share } else { 0 }).unwrap_or(0) * (10_000 - config.part_of(&mint) as u64) / 10_000;
     let market = pump::market(ra, place, &now, share)?;
 
-    let mut maker = book.mind.maker(book.picks);
+    let mut maker = book.mind.maker(&book.deep, book.picks);
     let income = core::mem::take(&mut book.waiting);
     let flow = book.marks.flow(place, &now, &market.fees, maker.seen, income);
-    maker.look(&market, flow, done.slot);
+    maker.look(&market, flow, money()?.saturating_sub(TIP), done.slot);
     done.price = market.log_price();
     done.volume = flow.volume;
 
@@ -317,7 +318,7 @@ fn do_work<'info>(
     done.cost = maker.cost;
     done.money = money()?;
 
-    book.mind = Mind::from(&maker);
+    (book.mind, book.deep) = (Mind::from(&maker), Deep::from(&maker));
     let b = &mut **book;
     for (total, part) in [(&mut b.volume, done.volume), (&mut b.spent, done.spent), (&mut b.returned, done.returned), (&mut b.bought, done.bought), (&mut b.sold, done.sold), (&mut b.burned, done.burned)] {
         *total = total.saturating_add(part);
@@ -375,7 +376,9 @@ pub struct Book {
     pub buys: u32,
     pub sales: u32,
     pub works: u32,
-    pub reserved: [u8; 64],
+    /// What the depth equation remembers. All zero in a keeper from before 30 December 2026, until its next call.
+    pub deep: Deep,
+    pub reserved: [u8; 32],
 }
 
 /// The engine's `Maker`, stored.
@@ -402,9 +405,21 @@ impl From<&Maker> for Mind {
     }
 }
 impl Mind {
-    fn maker(&self, picks: [u8; 6]) -> Maker {
-        Maker { picks: Picks(picks), seen: self.seen, mid: self.mid, var: self.var, clock: self.clock, cost: self.cost, lots: self.lots, epoch: self.epoch, allow: self.allow, proof: self.proof, top: self.top, low: self.low, depth: self.depth, fill_slot: self.fill_slot, look_slot: self.look_slot }
+    fn maker(&self, deep: &Deep, picks: [u8; 6]) -> Maker {
+        Maker { picks: Picks(picks), seen: self.seen, mid: self.mid, var: self.var, clock: self.clock, cost: self.cost, lots: self.lots, epoch: self.epoch, allow: self.allow, proof: self.proof, top: self.top, low: self.low, depth: self.depth, fill_slot: self.fill_slot, look_slot: self.look_slot, slow: deep.slow, peak: deep.peak, used: deep.used, fed_slot: deep.fed_slot }
     }
+}
+
+/// The rest of the engine's `Maker`, stored where the first keepers had empty bytes.
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, InitSpace)]
+pub struct Deep {
+    pub slow: f64,
+    pub peak: f64,
+    pub used: u64,
+    pub fed_slot: u64,
+}
+impl From<&Maker> for Deep {
+    fn from(m: &Maker) -> Deep { Deep { slow: m.slow, peak: m.peak, used: m.used, fed_slot: m.fed_slot } }
 }
 
 /// Where pump.fun's fee buckets for this coin stood at the last look.

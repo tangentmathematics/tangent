@@ -40,12 +40,12 @@ pub const MIN_FILL: u64 = 2_000_000;
 pub const NOT_SELLING: f64 = 10.0;
 /// At least this many slots between a fill and the next buy.
 pub const FILL_GAP: u64 = 2;
-/// At least this many slots between a fill and the next sale (30 seconds). The maker does not know what the price did while
+/// At least this many slots between a fill and the next sale (30 seconds, a slot is 0.217 s). The maker does not know what the price did while
 /// nobody called it. Whoever knows that it rose far and pushes it back down can buy the maker's coins cheaply. One sale pays
 /// for the push only after a rise of 17 times or more, on the pool fees of December 2026. After less they have to hold the
 /// wrong price against everyone for as long as several sales take.
-pub const SALE_GAP: u64 = 75;
-/// After this many slots without a look (90 seconds) the next sale waits as it does after a fill, so that nobody can push the
+pub const SALE_GAP: u64 = 140;
+/// After this many slots without a look (49 seconds) the next sale waits as it does after a fill, so that nobody can push the
 /// price down and take a sale in one transaction. Pushing it down twice, once to start the wait and once to take the sale,
 /// pays only after a rise of 24 times. A buy does not wait.
 pub const AWAY: u64 = 225;
@@ -58,6 +58,34 @@ pub const TURN_SLOTS: u64 = 216_000;
 /// are never overstated, and a coin at 0.3% takes three times as long.
 pub const FADE: f64 = core::f64::consts::LN_2 / 8.0;
 const DEAREST: f64 = 95.0;
+/// The depth equation. Of everything the maker has had since the best slow price, the part
+///     w = FIRST + (LAST - FIRST) * (1 - exp(-(depth / DEEP)^2))
+/// should have been spent, where depth is ln of the best slow price over the price now: 50% near the top, 62% after a fall
+/// of 30%, 79% after 50%, 89% after 70%, and never more than 90%. What is missing comes out of new fees at once, and out of
+/// the savings a little with every slot that passes.
+pub const FIRST: f64 = 0.5;
+pub const LAST: f64 = 0.9;
+pub const DEEP: f64 = 0.6;
+/// Slots in which 1 - 1/e of what is missing comes out of the savings (an hour).
+pub const FEED: f64 = 16_620.0;
+/// The most that comes out of the savings at once, and the least: smaller steps are not worth a call.
+pub const STEP: u64 = 20_000_000;
+/// The savings open only this close to the worst price remembered (ln): up to 1.49 times it. Whoever pushes the price up to
+/// sell to the maker reaches at most 33% of what comes out, and only if nobody else sells to them meanwhile.
+pub const REACH: f64 = 0.4;
+/// Slots in which a full allowance may come out of the savings (under two minutes), so that no more of it can be
+/// had within one leader's turn, or within half a minute, than trading costs.
+pub const CALM: f64 = 500.0;
+/// Memory of the slow price, in turns, and the turns in which the best of it and what was spent count half.
+pub const SLOW: f64 = 8.0;
+pub const FORGET: f64 = 32.0;
+/// How far under the mid the bid goes when the allowance is used up, in half spreads, and the part of the distance between
+/// the mid and the slow price that the bid goes lower while the mid is above it. Both together take at most BELOW (ln)
+/// off the bid the vault alone would allow: 26% of the price. On 334 coins that did as well as no limit, and without one a
+/// coin that has just multiplied would fall by half and see no buy.
+pub const EMPTY: f64 = 1.5;
+pub const SLOW_PART: f64 = 0.5;
+pub const BELOW: f64 = 0.3;
 /// ln of the price every pump.fun coin starts at (30 SOL against 1,073,000,000 coins). The worst price starts here, so
 /// that nobody can push a coin up before its maker first looks at it.
 pub const START: f64 = -10.484_835_6;
@@ -164,6 +192,13 @@ pub struct Maker {
     pub depth: u64,
     pub fill_slot: u64,
     pub look_slot: u64,
+    /// ln of the slow price and of the best it was, both 0 in a maker from before they existed.
+    pub slow: f64,
+    pub peak: f64,
+    /// Lamports spent since then and not returned by sales.
+    pub used: u64,
+    /// When the savings were last asked.
+    pub fed_slot: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -231,7 +266,7 @@ fn sale_of(amount: u64, picks: &Picks, fees: &Fees) -> u64 {
 
 impl Maker {
     pub fn new(picks: Picks, slot: u64) -> Maker {
-        Maker { picks, seen: false, mid: 0.0, var: 0.0, clock: 0.0, cost: 0, lots: [0; LOTS], epoch: 0, allow: 0, proof: 0, top: f64::MIN, low: START, depth: 0, fill_slot: 0, look_slot: slot }
+        Maker { picks, seen: false, mid: 0.0, var: 0.0, clock: 0.0, cost: 0, lots: [0; LOTS], epoch: 0, allow: 0, proof: 0, top: f64::MIN, low: START, depth: 0, fill_slot: 0, look_slot: slot, slow: 0.0, peak: 0.0, used: 0, fed_slot: slot }
     }
 
     pub fn coins(&self) -> u64 { self.lots.iter().fold(0u64, |a, l| a.saturating_add(*l)) }
@@ -243,11 +278,12 @@ impl Maker {
     /// were booked as paying the maker that lamport and pump.fun another. So whoever makes trades to move the mid, or
     /// sends money to look like trades, and then sells to the maker, has always given up at least as much as the maker
     /// may spend because of it. A gift lets the maker spend the gift and no savings.
-    pub fn look(&mut self, market: &Market, flow: Flow, slot: u64) -> u64 {
+    pub fn look(&mut self, market: &Market, flow: Flow, money: u64, slot: u64) -> u64 {
         let p = market.log_price();
         let slots = slot.saturating_sub(self.look_slot);
         let traded = flow.volume as f64 / market.quote as f64;
         let turns = traded + slots as f64 / TURN_SLOTS as f64;
+        let old = self.seen;
         if !self.seen {
             self.seen = true;
             self.mid = p;
@@ -269,6 +305,7 @@ impl Maker {
         let second = if p <= self.low + LOCKED { flow.income.min(proof) } else { 0 };
         self.proof = (proof - second).min(most);
         let allow = self.allow.saturating_add(flow.income).saturating_add(second);
+        let had = self.allow.min(most);
         self.allow = allow.min(most);
 
         // The best price fades with volume, and only as far as fees pay for it: what the coins held lose in worth comes out
@@ -279,11 +316,48 @@ impl Maker {
             fade = fade.min((allow - self.allow) as f64 / (held as f64 * exp(self.top)));
         }
         self.top = p.max(self.top - fade);
+
+        let gone = core::f64::consts::LN_2 / FORGET * turns;
+        if self.slow == 0.0 {
+            // a maker from before this equation: what it paid for the coins it still holds counts as spent
+            (self.slow, self.peak, self.used, self.fed_slot) = (self.mid, self.mid.max(self.top), self.cost, slot);
+            if old {
+                // Its worst price still hangs on the first price of the curve. Once, on the day of the change, its own mid is
+                // taken as fair, so the savings open under the mid and not only after another long fall.
+                self.low = self.low.max((self.mid - REACH).min(p));
+            }
+        } else {
+            self.slow += (1.0 - exp(-turns / SLOW)) * (p - self.slow);
+            self.peak = self.slow.max(self.peak - gone);
+            self.used = (self.used as f64 * exp(-gone)) as u64;
+        }
+        self.feed(had, most, money, p, slot);
         if slots > AWAY {
             self.fill_slot = slot.saturating_sub(FILL_GAP);
         }
         self.look_slot = self.look_slot.max(slot);
         self.expire()
+    }
+
+    /// Lets fees and savings into the allowance, as far as the depth equation asks for them. `had` is the allowance before the
+    /// new fees. Time that passes while the allowance is full, or while the price is over the slow price, does not count.
+    fn feed(&mut self, had: u64, most: u64, money: u64, p: f64, slot: u64) {
+        let deep = (self.peak - p).max(0.0) / DEEP;
+        let part = FIRST + (LAST - FIRST) * (1.0 - exp(-deep * deep));
+        let need = (part * (money as f64 + self.used as f64) - self.used as f64 - had as f64).max(0.0) as u64;
+        let quick = (self.allow - had).min(need);
+        self.allow = had + quick;
+        let (need, room, step) = (need - quick, most - self.allow, STEP.min(most / 2));
+        if p > self.slow || p > self.low + REACH || need == 0 || room < step {
+            self.fed_slot = slot;
+            return;
+        }
+        let slots = (slot.saturating_sub(self.fed_slot) as f64).min(FEED);
+        let give = room.min((need as f64 * (1.0 - exp(-slots / FEED))) as u64).min((most as f64 * slots / CALM) as u64);
+        if give >= step {
+            self.allow += give;
+            self.fed_slot = slot;
+        }
     }
 
     /// Moves to the current age group and lets go of the groups that are too old.
@@ -318,9 +392,16 @@ impl Maker {
         let half = (self.picks.spread() * vol).max(HALF_MIN).min(HALF_MAX);
         let full = bite_of(self.depth, &self.picks, &market.fees).max(1);
         let rich = (money as f64 * self.picks.purse() as f64 / 10_000.0 / full as f64 - 1.0).max(0.0).min(1.0);
-        let under = (half * (1.0 - rich)).max(HALF_MIN);
+        // The bid the vault alone would allow. Money that may not be spent yet does not make the maker eager, so the bid
+        // also looks at how full the allowance is, and at the slow price: above it the maker waits for a lower price.
+        // It is never higher than the vault's own bid, and never far under it.
+        let bid = |under: f64, full: f64| self.mid - under.max(HALF_MIN) - self.picks.lean() * load * self.var * (1.0 - full);
+        let free = rich * (self.allow as f64 / saved_of(self.depth, &market.fees).max(1) as f64).min(1.0);
+        let slow = if self.slow == 0.0 { self.mid } else { self.slow };
+        let high = bid(half * (1.0 - rich), rich);
+        let low = bid(EMPTY * half * (1.0 - free) + SLOW_PART * (self.mid - slow), free);
         let over = if rich < 1.0 { (half / (1.0 - rich)).min(NOT_SELLING) } else { NOT_SELLING };
-        Quotes { mid: self.mid, vol, load, rich, half, bid: self.mid - under - self.picks.lean() * load * self.var * (1.0 - rich), offer: self.mid + over }
+        Quotes { mid: self.mid, vol, load, rich, half, bid: low.min(high).max(high - BELOW), offer: self.mid + over }
     }
 
     /// What selling `coins` uses up of `allow`: their worth at the best price it remembers. Somebody
@@ -397,6 +478,7 @@ impl Maker {
         self.lots[i] = self.lots[i].saturating_add(coins);
         self.cost = self.cost.saturating_add(spent);
         self.allow = self.allow.saturating_sub(spent);
+        self.used = self.used.saturating_add(spent);
         self.fill_slot = slot;
     }
 
@@ -411,6 +493,7 @@ impl Maker {
         }
         self.cost = if self.coins() == 0 { 0 } else { self.cost.saturating_sub(owed) };
         self.allow = self.allow.saturating_sub(self.worth(sell));
+        self.used = self.used.saturating_sub(owed);
         self.fill_slot = slot;
     }
 }

@@ -8,7 +8,7 @@ import * as K from "../sdk/keeper.mjs";
 
 const OLD = process.env.KEEPER_OLD;
 const GRADUATED = 4e12; // engine/src/lib.rs
-const [PAUSE, AWAY] = [75, 225]; // engine/src/lib.rs: SALE_GAP, AWAY
+const [PAUSE, AWAY] = [140, 225]; // engine/src/lib.rs: SALE_GAP, AWAY
 
 function become(c, file) {
   const elf = fs.readFileSync(file);
@@ -81,15 +81,15 @@ for (const [seed, keeperBps, graduated] of [[1, 9_500, false], [2, 10_000, false
   });
 }
 
-test("a sale waits until 75 slots after the last fill, or after a long time without a call", async () => {
+test("a sale waits until 140 slots after the last fill, or after a long time without a call", async () => {
   const c = new Chain();
   const { mint } = c.launch({ keeperBps: 10_000, buy: 3n * SOL });
   const trade = people(c, mint, 1);
-  for (let i = 0; i < 400 && (i < 60 || c.book(mint).coins < 10n ** 12n); i++) {
+  for (let i = 0; i < 400 && (i < 60 || c.book(mint).coins < 4n * 10n ** 12n); i++) { // enough for three sales
     trade();
     c.ok(c.work(mint));
   }
-  assert.ok(c.book(mint).coins > 0n, "it holds coins");
+  assert.ok(c.book(mint).coins >= 4n * 10n ** 12n, "it holds coins for three sales");
   c.wait(PAUSE);
   c.ok(c.buy(c.wallet(100n), mint, 30n * SOL)); // far over its offer
   const at = () => c.ok(c.work(mint)).did;

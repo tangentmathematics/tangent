@@ -30,7 +30,7 @@ const MIN_SOL = env("MIN_SOL", 0.01); // the crank stops sending under this
 const AT_ONCE = 8;
 const [TRADED, RESTING] = [0, 2]; // the event's `why`
 const AWAY = 225n; // engine/src/lib.rs: slots without a look after which a sale waits as it does after a fill
-const WAIT_MS = 32_000; // a little more than that wait, 75 slots
+const WAIT_MS = 32_000; // a little more than that wait, 140 slots
 
 const log = (what, more = {}) => console.log(JSON.stringify({ t: new Date().toISOString(), what, ...more }));
 const wallet = process.env.CRANK_KEY
@@ -102,7 +102,9 @@ async function tend(coin) {
   // once for each price: a keeper that still rests after the wait has no sale earned
   const wakes =
     did?.why === RESTING && did.price > did.offer && did.slot - coin.book.lookSlot > AWAY && m.woke !== price;
-  if (!trades && !far && !wakes && turnsSince(coin) < LOOK_TURNS && now - m.sent < LOOK_MS) return;
+  // a keeper from before 30 December 2026 starts its slow price at the first call, and what it may spend grows from there
+  const starts = coin.book.seen && coin.book.slow === 0;
+  if (!trades && !far && !wakes && !starts && turnsSince(coin) < LOOK_TURNS && now - m.sent < LOOK_MS) return;
   m.sent = now;
   if (!(await send(trades ? "traded" : "looked", mint, [work], units(r)))) return;
   m.at = did?.price;

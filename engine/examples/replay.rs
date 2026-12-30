@@ -88,7 +88,7 @@ impl Rule {
         let price = (m.quote as f64 / m.base as f64).ln();
         let buys = match self {
             Rule::Tangent(maker) => {
-                maker.look(m, flow, slot);
+                maker.look(m, flow, money as u64, slot);
                 return match maker.plan(m, money as u64, slot, 0) {
                     Plan::Hold(_) => None,
                     Plan::Buy { spend, min_out } => {
